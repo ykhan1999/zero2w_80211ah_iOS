@@ -1,6 +1,12 @@
 import Foundation
 import CoreBluetooth
 
+// High-level phase of the scanner UI
+enum ScannerPhase {
+    case scanning
+    case pairing
+}
+
 @MainActor
 class BluetoothScannerViewModel: NSObject,
                                  ObservableObject,
@@ -18,7 +24,11 @@ class BluetoothScannerViewModel: NSObject,
     @Published var foundPeripheralID: String?
     @Published var foundPeripheralName: String?
 
+    // Which screen we’re on
+    @Published var phase: ScannerPhase = .scanning
+
     private var centralManager: CBCentralManager!
+    private var foundPeripheral: CBPeripheral?
 
     override init() {
         super.init()
@@ -29,15 +39,30 @@ class BluetoothScannerViewModel: NSObject,
     // MARK: - Public API
 
     func restartScan() {
+        phase = .scanning
         isFound = false
         foundPeripheralID = nil
         foundPeripheralName = nil
+        foundPeripheral = nil
 
         if bluetoothState == .poweredOn {
             startScan()
         } else {
             statusMessage = "Waiting for Bluetooth to power on…"
         }
+    }
+
+    func startPairing() {
+        guard let peripheral = foundPeripheral else {
+            statusMessage = "No device to pair with."
+            return
+        }
+
+        statusMessage = "Connecting to \(foundPeripheralName ?? "device")…"
+
+        // This will trigger the iOS system pairing dialog
+        // if the Pi requires a passkey / bonding.
+        centralManager.connect(peripheral, options: nil)
     }
 
     // MARK: - Internal
@@ -55,6 +80,7 @@ class BluetoothScannerViewModel: NSObject,
         isFound = false
         foundPeripheralID = nil
         foundPeripheralName = nil
+        foundPeripheral = nil
 
         statusMessage = """
         Scanning for peripherals…
@@ -83,8 +109,10 @@ class BluetoothScannerViewModel: NSObject,
 
         switch central.state {
         case .poweredOn:
-            statusMessage = "Bluetooth is on. Scanning…"
-            startScan()
+            if phase == .scanning {
+                statusMessage = "Bluetooth is on. Scanning…"
+                startScan()
+            }
         case .poweredOff:
             statusMessage = "Bluetooth is off. Turn it on in Settings."
             stopScan()
@@ -127,12 +155,26 @@ class BluetoothScannerViewModel: NSObject,
         // Otherwise ignore and keep scanning
     }
 
+    func centralManager(_ central: CBCentralManager,
+                        didConnect peripheral: CBPeripheral) {
+        statusMessage = "Connected to \(foundPeripheralName ?? "device")."
+        // At this point, pairing should be completed if required.
+        // Next steps later: discover services/characteristics here.
+    }
+
+    func centralManager(_ central: CBCentralManager,
+                        didFailToConnect peripheral: CBPeripheral,
+                        error: Error?) {
+        statusMessage = "Failed to connect: \(error?.localizedDescription ?? "Unknown error")."
+    }
+
     // MARK: - Helpers
 
     private func handleFound(_ peripheral: CBPeripheral, name: String) {
         isFound = true
         foundPeripheralID = peripheral.identifier.uuidString
         foundPeripheralName = name
+        foundPeripheral = peripheral
 
         statusMessage = """
         Found device:
@@ -141,5 +183,11 @@ class BluetoothScannerViewModel: NSObject,
         """
 
         stopScan()
+
+        // After 2 seconds, move to pairing phase
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            guard let self else { return }
+            self.phase = .pairing
+        }
     }
 }

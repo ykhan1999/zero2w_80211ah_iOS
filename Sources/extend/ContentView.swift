@@ -2,73 +2,79 @@ import SwiftUI
 import CoreBluetooth
 
 struct ContentView: View {
-    @EnvironmentObject var bluetoothVM: BluetoothViewModel
+    @EnvironmentObject var scanner: BluetoothScannerViewModel
 
     var body: some View {
-        NavigationView {
-            VStack {
-                statusView
+        ZStack {
+            VStack(spacing: 24) {
+                Text("Zero2W 802.11ah Scanner")
+                    .font(.title2)
+                    .bold()
 
-                List(bluetoothVM.devices) { device in
+                VStack(spacing: 8) {
+                    Text("Target service UUID:")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    Text(scanner.targetServiceUUID.uuidString)
+                        .font(.footnote)
+                        .monospaced()
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                }
+
+                VStack(spacing: 8) {
+                    Text(scanner.statusMessage)
+                        .font(.body)
+                        .multilineTextAlignment(.center)
+
+                    if scanner.isScanning && !scanner.isFound {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    scanner.restartScan()
+                } label: {
                     HStack {
-                        VStack(alignment: .leading) {
-                            Text(device.name)
-                                .font(.headline)
-                            Text(device.id.uuidString)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text("\(device.rssi) dBm")
-                            .font(.subheadline)
-                            .monospacedDigit()
+                        Image(systemName: "arrow.clockwise")
+                        Text("Rescan")
                     }
-                    .padding(.vertical, 4)
                 }
-                .listStyle(.plain)
-
-                HStack {
-                    Button("Start Scan") {
-                        bluetoothVM.startScanning()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(bluetoothVM.isScanning || bluetoothVM.bluetoothState != .poweredOn)
-
-                    Button("Stop") {
-                        bluetoothVM.stopScanning()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .buttonStyle(.bordered)
-                    .disabled(!bluetoothVM.isScanning)
-                }
-                .padding()
+                .buttonStyle(.borderedProminent)
+                .padding(.bottom, 40)
             }
-            .navigationTitle("Bluetooth Scanner")
-        }
-    }
+            .padding()
 
-    private var statusView: some View {
-        VStack(spacing: 4) {
-            Text("Bluetooth state: \(stateText(bluetoothVM.bluetoothState))")
-                .font(.subheadline)
+            // Overlay checkmark when target service is found
+            if scanner.isFound {
+                VStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 80, height: 80)
 
-            Text(bluetoothVM.isScanning ? "Scanning…" : "Not scanning")
-                .font(.caption)
-                .foregroundStyle(bluetoothVM.isScanning ? .green : .secondary)
-        }
-        .padding(.top)
-    }
+                    Text("Device Found!")
+                        .font(.headline)
 
-    private func stateText(_ state: CBManagerState) -> String {
-        switch state {
-        case .unknown: return "Unknown"
-        case .resetting: return "Resetting"
-        case .unsupported: return "Unsupported"
-        case .unauthorized: return "Unauthorized"
-        case .poweredOff: return "Powered Off"
-        case .poweredOn: return "Powered On"
-        @unknown default: return "Unknown"
+                    Text("Advertising service:")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Text(scanner.targetServiceUUID.uuidString)
+                        .font(.caption2)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                }
+                .padding(40)
+                .background(.ultraThinMaterial)
+                .cornerRadius(24)
+                .shadow(radius: 20)
+                .transition(.scale.combined(with: .opacity))
+            }
         }
     }
 }

@@ -6,25 +6,32 @@ class BluetoothScannerViewModel: NSObject,
                                  ObservableObject,
                                  @preconcurrency CBCentralManagerDelegate {
 
-    // Target service UUID (128-bit)
-    let targetServiceUUID = CBUUID(string: "0000FF00-0000-1000-8000-00805F9B34FB")
+    // The advertised BLE name we’re looking for
+    let targetName = "rpi_zero2w_unnamed"
 
     @Published var bluetoothState: CBManagerState = .unknown
     @Published var isScanning: Bool = false
     @Published var isFound: Bool = false
     @Published var statusMessage: String = "Initializing Bluetooth…"
 
+    // For UI/debugging: store the last-found peripheral ID and name
+    @Published var foundPeripheralID: String?
+    @Published var foundPeripheralName: String?
+
     private var centralManager: CBCentralManager!
 
     override init() {
         super.init()
-        centralManager = CBCentralManager(delegate: self, queue: nil) // main queue
+        // nil queue = main queue, which matches @MainActor expectations
+        centralManager = CBCentralManager(delegate: self, queue: nil)
     }
 
     // MARK: - Public API
 
     func restartScan() {
         isFound = false
+        foundPeripheralID = nil
+        foundPeripheralName = nil
 
         if bluetoothState == .poweredOn {
             startScan()
@@ -46,11 +53,18 @@ class BluetoothScannerViewModel: NSObject,
         }
 
         isFound = false
-        statusMessage = "Scanning for service\n\(targetServiceUUID.uuidString)…"
+        foundPeripheralID = nil
+        foundPeripheralName = nil
 
-        // Scan only for peripherals advertising the target service
+        statusMessage = """
+        Scanning for peripherals…
+        Looking for name:
+        \(targetName)
+        """
+
+        // Scan ALL peripherals; we filter by name in didDiscover
         centralManager.scanForPeripherals(
-            withServices: [targetServiceUUID],
+            withServices: nil,
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
         )
         isScanning = true
@@ -94,13 +108,38 @@ class BluetoothScannerViewModel: NSObject,
                         advertisementData: [String : Any],
                         rssi RSSI: NSNumber) {
 
-        // Extra defensive check: verify the service is in the advertised list
-        if let uuids = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID],
-           uuids.contains(targetServiceUUID) {
-
-            isFound = true
-            statusMessage = "Found device advertising\n\(targetServiceUUID.uuidString)"
-            stopScan()
+        // 1. Check advertised local name (best source)
+        if let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String,
+           name == targetName {
+            print("FOUND via advertised local name:", name, peripheral.identifier)
+            handleFound(peripheral, name: name)
+            return
         }
+
+        // 2. Fallback: some devices expose only peripheral.name
+        if let name = peripheral.name,
+           name == targetName {
+            print("FOUND via peripheral.name:", name, peripheral.identifier)
+            handleFound(peripheral, name: name)
+            return
+        }
+
+        // Otherwise ignore and keep scanning
+    }
+
+    // MARK: - Helpers
+
+    private func handleFound(_ peripheral: CBPeripheral, name: String) {
+        isFound = true
+        foundPeripheralID = peripheral.identifier.uuidString
+        foundPeripheralName = name
+
+        statusMessage = """
+        Found device:
+        \(name)
+        ID: \(peripheral.identifier.uuidString)
+        """
+
+        stopScan()
     }
 }

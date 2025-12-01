@@ -7,20 +7,19 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             VStack(spacing: 24) {
-                Text("Zero2W 802.11ah Scanner")
+                Text("extend – Zero2W Scanner")
                     .font(.title2)
                     .bold()
 
                 VStack(spacing: 8) {
-                    Text("Target service UUID:")
+                    Text("Looking for device name:")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
-                    Text(scanner.targetServiceUUID.uuidString)
+                    Text(scanner.targetName)
                         .font(.footnote)
                         .monospaced()
                         .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
                 }
 
                 VStack(spacing: 8) {
@@ -32,6 +31,24 @@ struct ContentView: View {
                         ProgressView()
                             .progressViewStyle(.circular)
                     }
+                }
+
+                if let name = scanner.foundPeripheralName,
+                   let id = scanner.foundPeripheralID {
+                    VStack(spacing: 4) {
+                        Text("Last found device:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Text(name)
+                            .font(.footnote)
+
+                        Text(id)
+                            .font(.caption2)
+                            .monospaced()
+                            .textSelection(.enabled)
+                    }
+                    .padding(.top, 8)
                 }
 
                 Spacer()
@@ -49,7 +66,7 @@ struct ContentView: View {
             }
             .padding()
 
-            // Overlay checkmark when target service is found
+            // Overlay checkmark when the target device is found
             if scanner.isFound {
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill")
@@ -60,14 +77,21 @@ struct ContentView: View {
                     Text("Device Found!")
                         .font(.headline)
 
-                    Text("Advertising service:")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let name = scanner.foundPeripheralName {
+                        Text(name)
+                            .font(.subheadline)
+                    }
 
-                    Text(scanner.targetServiceUUID.uuidString)
-                        .font(.caption2)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
+                    if let id = scanner.foundPeripheralID {
+                        Text("ID:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(id)
+                            .font(.caption2)
+                            .monospaced()
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                    }
                 }
                 .padding(40)
                 .background(.ultraThinMaterial)

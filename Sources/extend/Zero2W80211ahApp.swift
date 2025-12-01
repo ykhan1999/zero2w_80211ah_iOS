@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ExtendApp: App {
+struct Zero2W80211ahApp: App {
     @StateObject private var scanner = BluetoothScannerViewModel()
 
     var body: some Scene {

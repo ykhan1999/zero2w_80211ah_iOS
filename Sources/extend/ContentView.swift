@@ -10,6 +10,7 @@ enum MainScreen {
     case setupMode
     case setupOptimization
     case setupNetwork
+    case applyingConfig
     case deviceDashboard
 }
 
@@ -26,7 +27,6 @@ enum OptimizationPreference: String {
 struct ContentView: View {
     @EnvironmentObject var scanner: BluetoothScannerViewModel
 
-    @State private var showSplash: Bool = true
     @State private var mainScreen: MainScreen = .dashboard
 
     // Wizard state
@@ -39,108 +39,109 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            // Solid blue BG
             Color.blue.opacity(0.85)
                 .ignoresSafeArea()
 
-            if !showSplash {
-                Group {
-                    switch mainScreen {
-                    case .dashboard:
-                        DashboardView(
-                            mainScreen: $mainScreen,
-                            onOpenDevice: { device in
-                                // Open stats directly for this device
-                                scanner.currentDevice = device
-                                mainScreen = .deviceDashboard
-                            },
-                            onResetDevice: { device in
-                                // Re-run the wizard for this device (no re-pair)
-                                scanner.currentDevice = device
+            Group {
+                switch mainScreen {
+                case .dashboard:
+                    DashboardView(
+                        mainScreen: $mainScreen,
+                        onOpenDevice: { device in
+                            scanner.currentDevice = device
+                            mainScreen = .deviceDashboard
+                        },
+                        onResetDevice: { device in
+                            scanner.currentDevice = device
 
-                                // Reset wizard state
-                                selectedRole = nil
-                                optimization = nil
-                                homeSSID = ""
-                                homePassword = ""
-                                hotspotSSID = ""
-                                hotspotPassword = ""
+                            selectedRole = nil
+                            optimization = nil
+                            homeSSID = ""
+                            homePassword = ""
+                            hotspotSSID = ""
+                            hotspotPassword = ""
 
-                                mainScreen = .setupMode
-                            }
-                        )
-                    case .scanning:
-                        ScanningView(onBackToDashboard: {
+                            mainScreen = .setupMode
+                        }
+                    )
+
+                case .scanning:
+                    ScanningView(onBackToDashboard: {
+                        mainScreen = .dashboard
+                    })
+
+                case .pairing:
+                    PairingView(onBackToDashboard: {
+                        mainScreen = .dashboard
+                    })
+
+                case .setupMode:
+                    ModeSelectionView(
+                        selectedRole: $selectedRole,
+                        onNext: {
+                            mainScreen = .setupOptimization
+                        },
+                        onBackToDashboard: {
                             mainScreen = .dashboard
-                        })
-                    case .pairing:
-                        PairingView(onBackToDashboard: {
-                            mainScreen = .dashboard
-                        })
-                    case .setupMode:
-                        ModeSelectionView(
-                            selectedRole: $selectedRole,
-                            onNext: {
-                                mainScreen = .setupOptimization
-                            },
-                            onBackToDashboard: {
-                                mainScreen = .dashboard
-                            }
-                        )
-                    case .setupOptimization:
-                        OptimizationSelectionView(
-                            selectedPreference: $optimization,
-                            onNext: {
-                                mainScreen = .setupNetwork
-                            },
-                            onBack: {
-                                mainScreen = .setupMode
-                            }
-                        )
-                    case .setupNetwork:
-                        NetworkConfigView(
-                            role: selectedRole,
-                            homeSSID: $homeSSID,
-                            homePassword: $homePassword,
-                            hotspotSSID: $hotspotSSID,
-                            hotspotPassword: $hotspotPassword,
-                            onNext: {
-                                mainScreen = .deviceDashboard
-                            },
-                            onBack: {
-                                mainScreen = .setupOptimization
-                            }
-                        )
-                    case .deviceDashboard:
-                        DeviceDashboardView(
-                            device: scanner.currentDevice,
-                            role: selectedRole,
-                            optimization: optimization,
-                            homeSSID: homeSSID,
-                            hotspotSSID: hotspotSSID,
-                            onBackToDevices: {
-                                mainScreen = .dashboard
-                            }
-                        )
-                    }
-                }
-                .padding()
-            }
+                        }
+                    )
 
-            // Splash overlay
-            if showSplash {
-                SplashView()
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .onAppear {
-            // Fade out splash after 2 seconds
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                withAnimation(.easeInOut(duration: 0.6)) {
-                    showSplash = false
-                    mainScreen = .dashboard
+                case .setupOptimization:
+                    OptimizationSelectionView(
+                        selectedPreference: $optimization,
+                        onNext: {
+                            mainScreen = .setupNetwork
+                        },
+                        onBack: {
+                            mainScreen = .setupMode
+                        }
+                    )
+
+                case .setupNetwork:
+                    NetworkConfigView(
+                        role: selectedRole,
+                        homeSSID: $homeSSID,
+                        homePassword: $homePassword,
+                        hotspotSSID: $hotspotSSID,
+                        hotspotPassword: $hotspotPassword,
+                        onNext: {
+                            // Write BLE config, then wait for confirmation
+                            scanner.applyConfiguration(
+                                role: selectedRole,
+                                optimization: optimization,
+                                homeSSID: homeSSID,
+                                homePassword: homePassword,
+                                hotspotSSID: hotspotSSID,
+                                hotspotPassword: hotspotPassword
+                            )
+                            mainScreen = .applyingConfig
+                        },
+                        onBack: {
+                            mainScreen = .setupOptimization
+                        }
+                    )
+
+                case .applyingConfig:
+                    ApplyingConfigView(
+                        onSkipToDashboard: {
+                            mainScreen = .deviceDashboard
+                        }
+                    )
+
+                case .deviceDashboard:
+                    DeviceDashboardView(
+                        device: scanner.currentDevice,
+                        role: selectedRole,
+                        optimization: optimization,
+                        homeSSID: homeSSID,
+                        hotspotSSID: hotspotSSID,
+                        onBackToDevices: {
+                            mainScreen = .dashboard
+                        }
+                    )
                 }
             }
+            .padding()
         }
         // Keep scanning/pairing screens in sync with the scanner's phase
         .onChange(of: scanner.phase) {
@@ -154,7 +155,6 @@ struct ContentView: View {
         // When pairing completes, jump into the wizard
         .onChange(of: scanner.isPaired) {
             if scanner.isPaired {
-                // reset wizard state for a fresh run
                 selectedRole = nil
                 optimization = nil
                 homeSSID = ""
@@ -165,31 +165,12 @@ struct ContentView: View {
                 mainScreen = .setupMode
             }
         }
-    }
-}
-
-// MARK: - Splash Screen
-
-struct SplashView: View {
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 32, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .shadow(radius: 20)
-
-            VStack(spacing: 16) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 80, height: 80)
-                    .symbolRenderingMode(.hierarchical)
-
-                Text("Zero2W extender")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+        // When config is confirmed from the device, go to stats
+        .onChange(of: scanner.configConfirmed) {
+            if scanner.configConfirmed {
+                mainScreen = .deviceDashboard
             }
-            .padding(32)
         }
-        .padding(.horizontal, 40)
     }
 }
 
@@ -199,7 +180,6 @@ struct DashboardView: View {
     @EnvironmentObject var scanner: BluetoothScannerViewModel
     @Binding var mainScreen: MainScreen
 
-    // Callbacks from ContentView
     var onOpenDevice: (SavedDevice) -> Void
     var onResetDevice: (SavedDevice) -> Void
 
@@ -208,7 +188,6 @@ struct DashboardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
 
-            // Header
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Zero2W extender")
@@ -233,7 +212,6 @@ struct DashboardView: View {
                 .clipShape(Circle())
             }
 
-            // Content: saved devices vs empty state
             if scanner.savedDevices.isEmpty {
                 emptyStateCard
             } else {
@@ -297,7 +275,6 @@ struct DashboardView: View {
         List {
             ForEach(scanner.savedDevices) { device in
                 HStack(alignment: .center, spacing: 12) {
-                    // Main tap area: open stats
                     Button {
                         onOpenDevice(device)
                     } label: {
@@ -319,7 +296,6 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
 
-                    // Action buttons: reset + delete
                     HStack(spacing: 6) {
                         Button {
                             onResetDevice(device)
@@ -420,7 +396,7 @@ struct ScanningView: View {
     var onBackToDashboard: () -> Void = {}
 
     var body: some View {
-        VStack {
+        VStack(spacing: 16) {
             HStack {
                 Button {
                     onBackToDashboard()
@@ -434,7 +410,7 @@ struct ScanningView: View {
                 Spacer()
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
             VStack(spacing: 20) {
                 HStack(spacing: 12) {
@@ -450,12 +426,41 @@ struct ScanningView: View {
                         .font(.body)
                         .multilineTextAlignment(.center)
 
-                    if scanner.isScanning && !scanner.isFound {
+                    if scanner.isScanning && scanner.discoveredDevices.isEmpty {
                         ProgressView()
                             .progressViewStyle(.circular)
                     }
                 }
 
+                if !scanner.discoveredDevices.isEmpty {
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Found devices")
+                            .font(.headline)
+
+                        ForEach(scanner.discoveredDevices) { device in
+                            Button {
+                                scanner.selectScanResult(device)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "antenna.radiowaves.left.and.right")
+                                        .imageScale(.medium)
+                                    Text(device.name)
+                                        .font(.body)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .imageScale(.small)
+                                        .opacity(0.4)
+                                }
+                                .padding(10)
+                                .background(.thinMaterial)
+                                .cornerRadius(16)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
             .padding(24)
             .background(.ultraThinMaterial)
@@ -566,6 +571,56 @@ and confirm to complete pairing.
                 scanner.restartScan()
             } label: {
                 Text("Back to Scan")
+                    .font(.footnote)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.bordered)
+            .tint(.white.opacity(0.9))
+            .padding(.bottom, 32)
+        }
+    }
+}
+
+// MARK: - Applying Config Screen
+
+struct ApplyingConfigView: View {
+    @EnvironmentObject var scanner: BluetoothScannerViewModel
+    var onSkipToDashboard: () -> Void
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack {
+                Spacer()
+            }
+
+            Spacer()
+
+            VStack(spacing: 16) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .scaleEffect(1.2)
+
+                Text("Applying configuration…")
+                    .font(.headline)
+
+                Text(scanner.statusMessage)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .opacity(0.85)
+                    .padding(.horizontal)
+            }
+            .padding(24)
+            .background(.ultraThinMaterial)
+            .cornerRadius(28)
+            .shadow(radius: 24)
+
+            Spacer()
+
+            Button {
+                onSkipToDashboard()
+            } label: {
+                Text("Skip and view stats")
                     .font(.footnote)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -834,9 +889,11 @@ struct NetworkConfigView: View {
     }
 }
 
-// MARK: - Device Dashboard (placeholder stats)
+// MARK: - Device Dashboard (stats from BLE)
 
 struct DeviceDashboardView: View {
+    @EnvironmentObject var scanner: BluetoothScannerViewModel
+
     let device: SavedDevice?
     let role: DeviceRole?
     let optimization: OptimizationPreference?
@@ -875,10 +932,11 @@ struct DeviceDashboardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(spacing: 16) {
-                statRow(label: "Link status", value: "Connected")
-                statRow(label: "RSSI", value: "-72 dBm")
-                statRow(label: "Data rate", value: "3.2 Mbps")
-                statRow(label: "Channel", value: "S1G-5")
+                statRow(label: "Link status", value: scanner.linkStatus)
+                statRow(label: "RSSI", value: rssiText)
+                statRow(label: "Data rate", value: dataRateText)
+                statRow(label: "Channel", value: scanner.channelDescription ?? "Unknown")
+
                 if role == .transmitter {
                     statRow(label: "Upstream Wi-Fi", value: homeSSID.isEmpty ? "Not set" : homeSSID)
                 } else if role == .receiver {
@@ -890,6 +948,22 @@ struct DeviceDashboardView: View {
             .cornerRadius(24)
 
             Spacer()
+        }
+    }
+
+    private var rssiText: String {
+        if let rssi = scanner.rssi {
+            return "\(rssi) dBm"
+        } else {
+            return "Unknown"
+        }
+    }
+
+    private var dataRateText: String {
+        if let rate = scanner.dataRateMbps {
+            return String(format: "%.1f Mbps", rate)
+        } else {
+            return "Unknown"
         }
     }
 
